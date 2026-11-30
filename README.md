@@ -314,7 +314,7 @@ sudo tmutil startbackup
 
 UDM Pro and UDM Pro Max firmware updates wipe apt-installed packages and `/etc` configs. The `/data` directory is **persistent storage** that survives firmware updates — so we store config backups and the boot script there.
 
-This step installs a boot script into the **native Ubiquiti boot hook system** (`bootup-bottom-invoke.service`), which is baked into the firmware squashfs and runs on every boot. The hook directory at `/usr/lib/ubnt/hooks/system/bootup-bottom/` is not managed by any dpkg package, so custom scripts dropped there are preserved across firmware updates. The actual script lives in `/data/timemachine/` (persistent storage), so it has two layers of survival protection.
+This step installs a boot script into the **native Ubiquiti boot hook system** (`bootup-bottom-invoke.service`), which is baked into the firmware squashfs and runs on every boot. The hook wrapper handles ordinary reboots automatically. Firmware updates wipe the hook directory, though, so after an update you run the script once by hand; it then reinstalls the wrapper itself. The script and config backups live in `/data/timemachine/`, which survives updates (see [How It Works](#how-it-works)).
 
 ### 8a: Create Persistent Backup Directory
 
@@ -429,7 +429,7 @@ There are also two **completely separate partitions** that firmware updates neve
 
 #### Why Firmware Updates Break Samba
 
-Firmware updates replace the squashfs (lower layer). Packages installed via `apt` (like Samba) live in the upper layer — but when the new squashfs boots, it carries a fresh dpkg database with no knowledge of those packages. The dpkg rescue process then purges unrecognized packages from the upper layer, removing the Samba binaries. Config files edited in `/etc/` get similarly cleaned up.
+Firmware updates replace the squashfs (lower layer) and reset the writable upper layer, so anything installed via `apt` (like Samba) and any edits under `/etc/` are gone after the update. Ubiquiti's package rescue (`ubnt-dpkg-rescue`) then reinstalls only the Ubiquiti apps named in `/etc/default/ubnt-dpkg-support` (Network, Protect, Access, and so on). That list ships inside the firmware, so Samba can't be added to it.
 
 `/data/` is **not** cleaned — it lives on separate storage that Ubiquiti explicitly preserves for user data. This is why your backup sparsebundles in `/volume1/timemachine/` survive (separate disk) and why scripts stored in `/data/timemachine/` survive.
 
@@ -873,21 +873,12 @@ If you see many `.interrupted` or `.inprogress` backup folders, Time Machine is 
 
 ## Performance Tuning
 
-For better performance, you can add these options to the `[TimeMachine]` section:
+Samba's defaults are already tuned for this workload; the configuration above needs no extra performance options. Two commonly suggested tweaks are worth avoiding:
 
-```
-# Increase socket options (in [global] section)
-socket options = TCP_NODELAY IPTOS_LOWDELAY SO_RCVBUF=131072 SO_SNDBUF=131072
+- **`socket options` with `SO_RCVBUF`/`SO_SNDBUF`**: Samba 4.22's `testparm` warns that setting these disables Linux's automatic buffer tuning, which usually makes throughput worse.
+- **`read raw` / `write raw`**: these only affect the old SMB1 protocol. macOS uses SMB2/3 for Time Machine, so they do nothing.
 
-# Disable strict locking (in [TimeMachine] section)
-strict locking = no
-
-# Increase async read/write sizes
-read raw = yes
-write raw = yes
-```
-
-**Note**: Test these changes carefully as they may impact reliability.
+For real speed gains, use a wired connection and see [Backup is Very Slow](#issue-backup-is-very-slow).
 
 ## Backup Best Practices
 
@@ -905,8 +896,11 @@ To remove the Time Machine configuration:
 
 2. **On UDM Pro**:
    ```bash
+   # Remove the boot hook first, or the next reboot will restore everything
+   rm -f /usr/lib/ubnt/hooks/system/bootup-bottom/99-timemachine.sh
+
    # Remove Samba configuration
-   sed -i '/^\[TimeMachine\]/,/^fruit:delete_empty_adfiles/d' /etc/samba/smb.conf
+   sed -i '/^\[TimeMachine\]/,/^[[:space:]]*fruit:delete_empty_adfiles/d' /etc/samba/smb.conf
 
    # Remove Avahi service
    rm /etc/avahi/services/smb.service
@@ -915,7 +909,10 @@ To remove the Time Machine configuration:
    systemctl restart smbd nmbd
    kill -HUP $(cat /var/run/avahi-daemon/pid)
 
-   # Optionally remove data (BE CAREFUL!)
+   # Remove the recovery script and config backups
+   rm -rf /data/timemachine
+
+   # Optionally remove backup data (BE CAREFUL — this deletes every Mac's backups!)
    # rm -rf /volume1/timemachine
    ```
 
@@ -965,7 +962,7 @@ This guide was created and tested with the following versions:
 - **Mount Path (UniFi OS 5.x and later)**: RAID array mounts under `/volume/<uuid>`, not `/volume1` — bridged with a `/volume1` symlink (see [Disk Space](#disk-space))
 
 ### macOS Environment
-- **Tested macOS Version**: macOS 26.1 (Build 25B78)
+- **Tested macOS Versions**: macOS 26.1 through 27.2.1
 - **Compatibility**: Should work with macOS 10.15 (Catalina) and later
 - **Tested with**: Multiple MacBook Pros and MacBook Airs backing up simultaneously
 
