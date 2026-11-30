@@ -2,6 +2,10 @@
 
 A complete guide to configuring your UDM Pro or UDM Pro Max as a Time Machine backup destination for multiple Macs.
 
+- **What it does:** turns the UniFi Dream Machine's drive bays into an SMB Time Machine destination using Samba and Avahi. Each Mac keeps its own separate backup.
+- **Survives firmware updates:** UniFi OS updates wipe Samba. A recovery script stored in `/data` restores the share with one SSH command (UniFi OS 5.x and 6.x).
+- **Troubleshooting:** fixes for common Time Machine failures, including Error 49, Error 50, and "does not allow reading, writing and appending" (see [Troubleshooting](#troubleshooting)).
+
 ## ⚠️ IMPORTANT DISCLAIMER
 
 **READ THIS BEFORE PROCEEDING**
