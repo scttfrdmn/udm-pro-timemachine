@@ -424,14 +424,14 @@ There are also two **completely separate partitions** that firmware updates neve
 
 | Path | Device | Contents |
 |------|--------|----------|
-| `/data/` | overlayfs upper layer (`/mnt/.rwfs/data/data/`) | User/app persistent data — Ubiquiti explicitly preserves this path |
+| `/data/` | symlink to `/ssd1/.data` on the internal SSD (UDM Pro Max; created at boot by Ubiquiti's `srv-gen` hook) | User/app persistent data — Ubiquiti explicitly preserves this path |
 | `/persistent/` | separate ext4 partition (`/dev/disk/by-partlabel/persistent`) | Ubiquiti's internal dpkg rescue cache and system state |
 
 #### Why Firmware Updates Break Samba
 
 Firmware updates replace the squashfs (lower layer). Packages installed via `apt` (like Samba) live in the upper layer — but when the new squashfs boots, it carries a fresh dpkg database with no knowledge of those packages. The dpkg rescue process then purges unrecognized packages from the upper layer, removing the Samba binaries. Config files edited in `/etc/` get similarly cleaned up.
 
-The `/data/` path in the upper layer is **not** cleaned — Ubiquiti explicitly preserves it for user data. This is why your backup sparsebundles in `/volume1/timemachine/` survive (separate disk) and why scripts stored in `/data/timemachine/` survive.
+`/data/` is **not** cleaned — it lives on separate storage that Ubiquiti explicitly preserves for user data. This is why your backup sparsebundles in `/volume1/timemachine/` survive (separate disk) and why scripts stored in `/data/timemachine/` survive.
 
 #### The Native Ubiquiti Hook System
 
@@ -450,7 +450,7 @@ The hook directory `/usr/lib/ubnt/hooks/system/bootup-bottom/` sits in the overl
 
 #### What Firmware Updates Actually Reset (v5.x and v6.x)
 
-Testing across v5.0.16 through v6.0.17 revealed that firmware updates reset the **entire overlayfs upper layer** for system paths — not just dpkg-managed files. The hook wrapper placed in `/usr/lib/ubnt/hooks/system/bootup-bottom/` was wiped every time. Only `/data/` (and the separate `/persistent/` partition) are preserved.
+Testing across v5.0.16 through v6.0.19 revealed that firmware updates reset the **entire overlayfs upper layer** for system paths — not just dpkg-managed files. The hook wrapper placed in `/usr/lib/ubnt/hooks/system/bootup-bottom/` was wiped every time. Only `/data/` (and the separate `/persistent/` partition) are preserved.
 
 What each event actually affects:
 
@@ -460,7 +460,7 @@ What each event actually affects:
 | `/etc/samba/smb.conf`, Samba passdb | wiped | wiped |
 | Hook wrapper in `/usr/lib/ubnt/hooks/...` | wiped | wiped |
 | `/data/timemachine/` recovery kit | **preserved** | **preserved** |
-| `/volume1` symlink to the data disk | **preserved** (confirmed on v5.1.26 through v6.0.17) | wiped |
+| `/volume1` symlink to the data disk | **preserved** (confirmed on v5.1.26 through v6.0.19) | wiped |
 | Backup data (sparsebundles on the RAID array) | **preserved** | **preserved** |
 
 So a routine firmware update needs the packages and configs restored, while a **factory reset** additionally drops the `/volume1` path — and on UniFi OS 5.x and later the data RAID array comes back mounted under a UUID path such as `/volume/<uuid>` instead of `/volume1`. The recovery script handles both cases: it finds the `/volume/<uuid>` directory holding `timemachine/` and re-links `/volume1` to it if needed, then restores the share (see [the mount path note](#disk-space)).
@@ -954,7 +954,7 @@ This guide was created and tested with the following versions:
 
 ### UDM Pro Max Environment
 - **Model**: UniFi Dream Machine Pro Max (`UDM-Pro-Max`, systemid `ea32`)
-- **UniFi OS Versions Tested**: v5.0.16 through v6.0.17 (recovery verified across every update in that range)
+- **UniFi OS Versions Tested**: v5.0.16 through v6.0.19 (recovery verified across every update in that range)
 - **OS**: Debian GNU/Linux 13 (trixie) on UniFi OS 6.x; Debian 11 (bullseye) on 5.x
 - **Architecture**: aarch64 (ARM64)
 - **Samba Version**: 4.22.11+dfsg-0+deb13u1 on 6.x; 4.13.13+dfsg-1~deb11u7 on 5.x
@@ -977,7 +977,7 @@ This guide was created and tested with the following versions:
 
 ---
 
-**Last Updated**: November 25, 2026
+**Last Updated**: November 29, 2026
 
 If you found this guide helpful, please share it with others who might benefit from using their UDM Pro or UDM Pro Max as a Time Machine backup destination!
 
