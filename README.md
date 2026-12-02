@@ -804,6 +804,48 @@ If you see many `.interrupted` or `.inprogress` backup folders, Time Machine is 
    tmutil startbackup
    ```
 
+### Issue: Backups Don't Continue After Migrating to a New Mac
+
+**Symptoms**: after moving to a new Mac with Migration Assistant, the Time Machine destination appears on the new Mac, but backups don't pick up where the old Mac left off. `tmutil latestbackup` shows no backup, or one from the wrong Mac. The new Mac may start a fresh backup, or claim a different Mac's sparsebundle and rename it after itself.
+
+**Cause**: each sparsebundle belongs to one Mac's hardware UUID, recorded as `com.apple.backupd.HostUUID` in the bundle's `com.apple.TimeMachine.MachineID.plist`. A new Mac has a different UUID. macOS normally asks whether to inherit the old backup when you choose a backup disk, but when the destination settings migrate automatically, that prompt never appears.
+
+**Check which Mac owns each bundle** (on the UDM):
+```bash
+cd /volume1/timemachine
+for b in *.sparsebundle; do
+  echo "$b: $(grep -A1 '<key>com.apple.backupd.HostUUID</key>' "$b/com.apple.TimeMachine.MachineID.plist" | grep -oE '[0-9A-F-]{36}')"
+done
+```
+Compare against the new Mac's UUID:
+```bash
+ioreg -rd1 -c IOPlatformExpertDevice | awk -F'"' '/IOPlatformUUID/{print $4}'
+```
+
+**Fix — make the new Mac continue the old Mac's backup**:
+
+1. Give the new Mac the old Mac's name (System Settings > General > About > Name). Otherwise Time Machine renames the old bundle after the new name.
+2. Pause automatic backups so nothing writes to the share while you work:
+   ```bash
+   sudo tmutil disable
+   ```
+3. If the new Mac already claimed a different bundle, move it out of the way. Renaming it so it no longer ends in `.sparsebundle` makes Time Machine ignore it; delete it instead only if you're sure you don't need it.
+   ```bash
+   ssh root@192.168.1.1 "mv '/volume1/timemachine/<claimed>.sparsebundle' '/volume1/timemachine/<claimed>.sparsebundle.old'"
+   ```
+4. Mount the share in Finder (⌘K, `smb://timemachine@192.168.1.1/TimeMachine`), then inherit the old Mac's bundle:
+   ```bash
+   sudo tmutil inheritbackup "/Volumes/TimeMachine/<old-mac-name>.sparsebundle"
+   ```
+5. Eject the share in Finder, turn automatic backups back on, and start a backup:
+   ```bash
+   sudo tmutil enable
+   tmutil startbackup
+   ```
+6. Confirm `tmutil latestbackup` now shows the old Mac's last backup date. The first backup after inheriting compares everything against the old history, so it runs longer than usual, but it only copies what changed.
+
+Inheriting matters when the backup disk is close to full: a fresh first backup needs roughly a full copy of the Mac's data, while continuing the old history only adds the changes.
+
 ### Issue: Time Machine Stops Working After Firmware Update
 
 **This is expected behavior.** UDM Pro and UDM Pro Max firmware updates wipe all packages installed via `apt`, including Samba and Avahi. Your backup data on `/volume1/timemachine` is preserved — only the software needs to be reinstalled.
